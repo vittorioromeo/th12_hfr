@@ -109,7 +109,11 @@ static LONG CALLBACK hfr_exception_report(EXCEPTION_POINTERS* ep) {
 
    The stub stands in for a single instruction, not for a call, so nothing about it may be
    caller-saved: the game continues into the next instruction expecting every register it had.
-   `pushad`/`popfd` cover the general registers and the flags. The eight XMM registers are
+   `pushad`/`popfd` cover the general registers and the flags, and nothing outside that pair
+   may touch the flags either: the patched instruction can sit between a `cmp` and its `jcc`
+   (TH10's stage loader tests the new-game flag at 0x4178ab, the speed site is 0x4178b1 and the
+   `je` is 0x4178c7), so the stack space is taken and given back with `lea`, not `sub`/`add`,
+   which would leave ZF clear and send every stage start down the new-game path. The eight XMM registers are
    saved too, because on TH14 the patched instruction sits in the middle of SSE code and the
    operation is C -- whatever the compiler decides to do with a float multiply is not something
    this file gets to assume. The x87 stack needs no saving: the only thing done to it is the
@@ -131,13 +135,13 @@ static void install_speed_sites(void) {
                 unsigned n = s->src - SPEED_SRC_XMM0;
                 E(0xf3,0x0f,0x11,(uint8_t)(0x05 | (n << 3))); E32((uint32_t)(uintptr_t)&g_fpu_tmp);
             }
-            E(0x81,0xec,0x80,0x00,0x00,0x00);                    /* sub esp,0x80 */
+            E(0x8d,0x64,0x24,0x80);                              /* lea esp,[esp-0x80] (flags untouched) */
             for (unsigned n = 0; n < 8; ++n)                     /* movups [esp+n*16],xmmN */
                 E(0x0f,0x11,(uint8_t)(0x44 | (n << 3)),0x24,(uint8_t)(n * 16));
             E(0x9c,0x60); ECALL((uintptr_t)ops[s->op]); E(0x61,0x9d);
             for (unsigned n = 0; n < 8; ++n)                     /* movups xmmN,[esp+n*16] */
                 E(0x0f,0x10,(uint8_t)(0x44 | (n << 3)),0x24,(uint8_t)(n * 16));
-            E(0x81,0xc4,0x80,0x00,0x00,0x00);                    /* add esp,0x80 */
+            E(0x8d,0xa4,0x24,0x80,0x00,0x00,0x00);               /* lea esp,[esp+0x80] (flags untouched) */
             E(0xc3);
         }
         patch_call_n(s->addr,*stub,s->size,site_expected(s->addr,s->size));

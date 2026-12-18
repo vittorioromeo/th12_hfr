@@ -156,3 +156,32 @@ assert u.reg_read(UC_X86_REG_EIP) == 0x4393e9
 assert abs(loop_iterations - 60 * UPTIME_SECONDS) <= 1, loop_iterations
 assert u.reg_read(UC_X86_REG_FPTAG) == 0xffff
 print(f'PASS: native pre-draw loop executes {loop_iterations:,} iterations for the clock jump')
+
+
+# --- 0x4178b1: a speed site between a cmp and its jcc ---------------------------------------
+# The stage loader tests the new-game flag (supervisor+0x39c) at 0x4178ab and branches on it at
+# 0x4178c7; the `mov [game speed],1.0` at 0x4178b1 that the speed sites replace sits between the
+# two. A stub that hands back flags of its own makes `je` miss the cmp, and every stage start
+# then runs the new-game initialisation: score 0, lives 2, power 4.00.
+# The operation itself is C, outside this fixture; a stand-in that clobbers the flags takes
+# its place, because a compiled function is free to.
+NEW_GAME, RESET_PATH, CARRY_PATH = 0x491fc4, 0x4178cd, 0x4179e9
+site = bytes(u.mem_read(0x4178b1, 5))
+assert site[0] == 0xe8, 'the speed site at 0x4178b1 is not patched'
+stub = (0x4178b1 + 5 + struct.unpack('<i', site[1:])[0]) & 0xffffffff
+body = bytes(u.mem_read(stub, 0x80))
+at = body.find(b'\x60\xe8')                       # pushad; call <operation>
+assert at >= 0, 'no call to the speed operation in the stub at 0x4178b1'
+op = (stub + at + 6 + struct.unpack('<i', body[at + 2:at + 6])[0]) & 0xffffffff
+map_region(op, 16)
+u.mem_write(op, b'\x85\xe4\xc3')                  # test esp,esp; ret -- leaves ZF clear
+for flag, want in ((0, CARRY_PATH), (1, RESET_PATH)):
+    reset()
+    wi(NEW_GAME, flag)
+    u.reg_write(UC_X86_REG_EDI, 0)                # the loader compares against edi=0
+    got = run(0x4178ab, CARRY_PATH, RESET_PATH)
+    assert got == want, (
+        f'new-game flag {flag}: the loader went to {got:#x}, wanted {want:#x} -- the speed stub '
+        f'at 0x4178b1 does not preserve the flags, so a stage change resets the run')
+    assert u.reg_read(UC_X86_REG_ESP) == STACK, 'the speed stub must give back its stack'
+print('PASS: the speed stub inside the stage loader keeps the flags; a stage change carries the run over')
