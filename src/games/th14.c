@@ -462,7 +462,7 @@ static void th14_install_sites(void) {
            reason the speed stubs save it: the runtime is built with -mfpmath=sse and the C
            function is free to use any of it. */
         STUB_BEGIN();
-        E(0x81, 0xec, 0x80, 0x00, 0x00, 0x00);      /* sub esp,0x80 */
+        E(0x8d, 0x64, 0x24, 0x80);                  /* lea esp,[esp-0x80] (flags untouched, see install_speed_sites) */
         for (unsigned n = 0; n < 8; ++n) E(0x0f, 0x11, (uint8_t)(0x44 | (n << 3)), 0x24, (uint8_t)(n * 16));
         E(0x9c); E(0x60);                           /* pushfd; pushad */
         E(0x56);                                    /* push esi */
@@ -470,7 +470,7 @@ static void th14_install_sites(void) {
         E(0x83, 0xc4, 0x04);                        /* add esp,4 */
         E(0x61); E(0x9d);                           /* popad; popfd */
         for (unsigned n = 0; n < 8; ++n) E(0x0f, 0x10, (uint8_t)(0x44 | (n << 3)), 0x24, (uint8_t)(n * 16));
-        E(0x81, 0xc4, 0x80, 0x00, 0x00, 0x00);      /* add esp,0x80 */
+        E(0x8d, 0xa4, 0x24, 0x80, 0x00, 0x00, 0x00);/* lea esp,[esp+0x80] */
         ECOPY(0x41686a, 7); EJMP(0x416871); site_hook(0x41686a, 7);
 
         STUB_BEGIN();
